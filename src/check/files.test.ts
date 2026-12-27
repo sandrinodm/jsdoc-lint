@@ -1,7 +1,7 @@
 import type { TestContext } from 'vite-plus/test';
 
 import { ok } from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import * as ts from 'typescript/ast';
@@ -126,6 +126,7 @@ describe('files', () => {
 
     const overrideText = tsxText.replace('<div />', '<span />');
     const override = parseSourceText(tsxPath, overrideText);
+    expect(await readFile(tsxPath, 'utf8')).toBe(tsxText);
     const [disk] = parsed;
     ok(disk);
     for (const { sourceFile, text, jsx } of [
