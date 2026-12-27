@@ -1,10 +1,8 @@
-import type * as ts from 'typescript/unstable/ast';
-import type { APIOptions, Snapshot } from 'typescript/unstable/sync';
+import type * as ts from 'typescript/ast';
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createVirtualFileSystem } from 'typescript/unstable/fs';
-import { API } from 'typescript/unstable/sync';
+import { API } from 'typescript/sync';
 
 import type { NormalizedOptions, PackageInfo, ParsedSourceFile } from './types.ts';
 
@@ -135,17 +133,15 @@ function isExplicitFileTarget(filePath: string, filters: Array<string>): boolean
  * @returns Each file path with its parsed source file, in input order.
  */
 export function parseSourceFiles(filePaths: Array<string>): Array<ParsedSourceFile> {
-  const [firstFilePath] = filePaths;
-  if (firstFilePath === undefined) {
+  if (filePaths.length === 0) {
     return [];
   }
 
-  return withSnapshot({ cwd: path.dirname(firstFilePath) }, filePaths, (snapshot) =>
-    filePaths.map((filePath) => ({
-      filePath,
-      sourceFile: getSourceFile(snapshot, filePath, `source file: ${filePath}`),
-    })),
-  );
+  using api = new API();
+  return filePaths.map((filePath) => ({
+    filePath,
+    sourceFile: parseFileWithApi(api, filePath),
+  }));
 }
 
 /**
@@ -155,9 +151,8 @@ export function parseSourceFiles(filePaths: Array<string>): Array<ParsedSourceFi
  * @returns Parsed source file.
  */
 export function parseSourceFile(filePath: string): ts.SourceFile {
-  return withSnapshot({ cwd: path.dirname(filePath) }, [filePath], (snapshot) =>
-    getSourceFile(snapshot, filePath, `source file: ${filePath}`),
-  );
+  using api = new API();
+  return parseFileWithApi(api, filePath);
 }
 
 /**
@@ -169,13 +164,9 @@ export function parseSourceFile(filePath: string): ts.SourceFile {
  */
 export function parseSourceText(fileName: string, sourceText: string): ts.SourceFile {
   const filePath = path.resolve('/virtual-jsdoc-lint', fileName);
-  const apiOptions = {
-    cwd: path.dirname(filePath),
-    fs: createVirtualFileSystem({ [filePath]: sourceText }),
-  };
-  return withSnapshot(apiOptions, [filePath], (snapshot) =>
-    getSourceFile(snapshot, filePath, `source text: ${fileName}`),
-  );
+  using api = new API();
+  using retained = api.createSourceFile(filePath, sourceText);
+  return retained.sourceFile;
 }
 
 /**
@@ -294,50 +285,13 @@ function normalizeToPosix(value: string): string {
 }
 
 /**
- * Opens files in a TypeScript API snapshot, reads from it, then releases the snapshot and the API
- * process, also when reading throws.
+ * Parses a file from disk with an existing TypeScript API instance.
  *
- * @param apiOptions Options for the TypeScript API process.
- * @param openFiles Absolute paths of the files to open.
- * @param read Reads what the caller needs from the snapshot.
- * @returns What `read` returned.
+ * @param api TypeScript API instance to reuse.
+ * @param filePath Absolute file path.
+ * @returns Parsed AST, which remains usable locally after the lease is released.
  */
-function withSnapshot<T>(
-  apiOptions: APIOptions,
-  openFiles: Array<string>,
-  read: (snapshot: Snapshot) => T,
-): T {
-  const api = new API(apiOptions);
-
-  try {
-    const snapshot = api.updateSnapshot({ openFiles });
-
-    try {
-      return read(snapshot);
-    } finally {
-      snapshot.dispose();
-    }
-  } finally {
-    api.close();
-  }
-}
-
-/**
- * Returns the parsed source file of a file opened in a snapshot.
- *
- * @param snapshot Snapshot the file was opened in.
- * @param filePath Absolute path of the opened file.
- * @param description What was parsed, for the error message.
- * @returns Parsed source file.
- * @throws When TypeScript has no source file for the path.
- */
-function getSourceFile(snapshot: Snapshot, filePath: string, description: string): ts.SourceFile {
-  const sourceFile = snapshot.getDefaultProjectForFile(filePath)?.program.getSourceFile(filePath);
-  // An opened file, on disk or virtual, always has a default project and a parsed source file.
-  /* v8 ignore next 3 */
-  if (!sourceFile) {
-    throw new Error(`TypeScript could not parse ${description}`);
-  }
-
-  return sourceFile;
+function parseFileWithApi(api: API, filePath: string): ts.SourceFile {
+  using retained = api.createSourceFileFromFile(filePath);
+  return retained.sourceFile;
 }

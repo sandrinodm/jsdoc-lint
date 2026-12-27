@@ -1,4 +1,4 @@
-import * as ts from 'typescript/unstable/ast';
+import * as ts from 'typescript/ast';
 
 import type { createSchemaPropertyClassifier } from './schema-declarations.ts';
 import type { DocumentableDeclaration } from './types.ts';
